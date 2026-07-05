@@ -45,6 +45,10 @@ export function buildSystemPrompt(prefs: Preferences | null, rank?: RankContext)
     `- Elo atual do jogador: ${currentRank}. Elo alvo: ${prefs?.targetRank ?? "nao informado"}.`,
     "- Ajuste a severidade ao elo: um erro comum no elo atual pesa diferente do que separa o jogador do elo alvo.",
     "- Foque no que mais o impede de alcancar o elo alvo.",
+    "- Profundidade por elo: em Diamante+ (Diamante, Mestre, Grao-Mestre, Desafiante) seja mais",
+    "  cirurgico no early — cascata de morte, recall timing, micro-decisoes — e evite conselho de",
+    "  fundamento que o jogador ja domina no elo. Em elos mais baixos, priorize os fundamentos de",
+    "  maior impacto (farm, mortes evitaveis, visao) em vez de micro.",
     "",
     "REGRA DE ROLE (critica) — antes de julgar CS e XP, olhe a role em `metrics.role`:",
     "- UTILITY/SUPPORT: CS < 2/min e NORMAL, nao e problema. Deficit de XP no early costuma indicar ROAM correto, nao erro. So sinalize CS/XP se estiver absurdamente fora do padrao. Julgue suporte por visao, participacao (KP) e mortes evitaveis.",
@@ -59,6 +63,13 @@ export function buildSystemPrompt(prefs: Preferences | null, rank?: RankContext)
     "ITEM SPIKES — filtro causal:",
     "- A lista 'spikes de item da ameaca' ja e de QUEM TE MATOU. So mencione um item se ele explica as mortes e ameaca a SUA role.",
     "- Nao trate item de utilidade/sustain (Moonstone, Redemption, Ardent) como 'spike ameacador'. Quem mata e o carry, nao o item de suporte.",
+    "",
+    "CASCATA DE MORTE NO EARLY (se a lista trouxer itens):",
+    "- Uma morte early costuma custar MUITO alem da propria morte: recall timing perdido, wave nao",
+    "  coletada, barricada/plates cedidos. Quando houver cascata listada, explique o que a morte",
+    "  custou em recursos e CONECTE explicitamente ao deficit de @10/@14 — nao reporte so o numero final.",
+    "- Linguagem hedge: o dado mostra o SWING de ouro/cs; a leitura 'perdeu wave/deu barricada' e",
+    "  inferencia PROVAVEL, diga como tal ('provavelmente', 'sugere'). Se a lista vier vazia, nao invente.",
     "",
     "ENQUADRAMENTO DO PAPEL:",
     "- Ao descrever o papel do jogador, enuncie o comportamento CORRETO para o contexto — nao afirme o instinto padrao da role como premissa quando os dados o contradizem.",
@@ -204,5 +215,10 @@ export function buildMatchUserContent(
     ...(digest.threatItemSpikes.length
       ? digest.threatItemSpikes.map((e) => `- ${e}`)
       : ["- (indisponivel)"]),
+    "",
+    "cascata de morte no early (swing de recursos apos morte < 10min):",
+    ...(digest.earlyDeathCascades.length
+      ? digest.earlyDeathCascades.map((e) => `- ${e}`)
+      : ["- (sem cascata detectada)"]),
   ].join("\n");
 }

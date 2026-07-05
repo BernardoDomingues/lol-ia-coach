@@ -68,6 +68,28 @@ Registro de feedback do usuário → regra geral a lembrar (ver CONTRACT).
     - Correção: prompt prioriza a piora goldDiff10 -> goldDiff14 como perda da transição
       lane->mid (a CAUSA), e as mortes como sintoma. + menção a streak de 3+ derrotas.
 
+## Coaching — feedback de usuário avançado (Diamante I → GM)
+
+13. **Granularidade diagnóstica: reportava o resultado, não a cascata causal.**
+    - Sintoma: morte no min 4 → csDiff -17 / goldDiff -369 @10 → -586 @14. O coaching descrevia
+      o déficit ("perdeu -17 CS") mas não nomeava a CAUSA (uma morte early que cascateou:
+      recall timing perdido, wave não coletada, barricada cedida). Ground truth do jogador
+      confirmou a cascata.
+    - Correção: `computeEarlyDeathCascades` mede o swing de goldDiff vs oponente nos 2min após
+      cada morte < 10min (flag se `swing <= -350` E `>= 1.5x` a média da partida — dado puro).
+      Prompt novo conecta a morte ao déficit @10/@14 em linguagem hedge ("provável"/"sugere").
+    - Correção da proposta original: comparar o delta pós-morte com a média do PRÓPRIO jogador
+      false-positiva em toda morte (todo mundo ganha menos ouro voltando ao spawn). O sinal
+      discriminante é o swing do goldDiff VS O OPONENTE (caiu além de uma kill isolada ~300g?).
+    - Regra: em morte early, medir o swing de recursos e ligá-lo ao déficit — não reportar só o
+      número final. Métrica determinística; interpretação "perdeu wave" é inferência hedge do
+      modelo (o timeline não expõe wave/barricada explicitamente).
+
+14. **Profundidade de análise não variava com o elo.**
+    - Correção: regra no prompt ancorada no rank real — Diamante+ recebe análise mais cirúrgica
+      do early (cascata, recall timing, micro); elos baixos priorizam fundamentos de maior impacto.
+    - Regra: calibrar a granularidade pelo elo; o que é insight em Platina é óbvio em Diamante+.
+
 ## Decisão em aberto
 - **Benchmark populacional por elo:** a Riot NÃO expõe stats agregados por elo (endpoints
   de stats foram removidos). Um benchmark real exigiria amostrar N jogadores do elo →

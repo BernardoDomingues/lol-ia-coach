@@ -65,6 +65,12 @@ coaching em linguagem natural, personalizado pelas preferências do jogador.
 - Item spikes = de QUEM MATOU o jogador (causal), nao do oponente de rota.
 - Plano de acao: max 3 bullets ordenados por impacto; regra anti-contradicao;
   nao sugerir melhoria em metrica ja forte; enquadramento correto do papel da role.
+- Cascata de morte no early: `computeEarlyDeathCascades` (em `src/metrics/timeline.ts`) mede o
+  swing de goldDiff/csDiff vs oponente nos 2min apos cada morte < 10min; flag quando
+  `swing <= -350` E `>= 1.5x` a media de swing da partida (dado puro). O prompt conecta a morte
+  ao deficit @10/@14 em linguagem hedge — timeline nao expoe "wave perdida", so o swing.
+- Profundidade por elo: Diamante+ recebe analise mais cirurgica do early (cascata, recall
+  timing, micro); elos baixos focam fundamentos. Regra ancorada no rank real (`RankContext`).
 - `analyze` inclui CONTEXTO DE HISTORICO agregado das partidas JA em cache (cache-only,
   sem fetch/Claude extra) para citar padroes repetitivos. Fonte: `aggregateProfile`
   sobre `readCached`/`listCachedMatchIds`. **So Ranked Solo/Duo (queueId 420)** — ignora

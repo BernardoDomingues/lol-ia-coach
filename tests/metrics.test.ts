@@ -225,3 +225,89 @@ describe("reduceTimeline", () => {
     expect(d.threatItemSpikes).toEqual([]);
   });
 });
+
+/** Timeline sintetico com goldDiff (player - opp) controlado por frame + morte no min 4. */
+function cascadeFixture(
+  goldDiff: number[],
+  opts: { pmin?: number[]; omin?: number[] } = {},
+): { match: MatchDto; timeline: TimelineDto } {
+  const OPP_GOLD = 1000;
+  const frames: TimelineFrame[] = goldDiff.map((gd, i) => ({
+    timestamp: i * 60000,
+    events:
+      i === 4
+        ? [{ type: "CHAMPION_KILL", timestamp: 4 * 60000, victimId: 1, killerId: 6 } as TimelineEvent]
+        : [],
+    participantFrames: {
+      "1": {
+        participantId: 1,
+        totalGold: OPP_GOLD + gd,
+        currentGold: 0,
+        xp: 0,
+        level: 1,
+        minionsKilled: opts.pmin?.[i] ?? 8 * i,
+        jungleMinionsKilled: 0,
+      },
+      "6": {
+        participantId: 6,
+        totalGold: OPP_GOLD,
+        currentGold: 0,
+        xp: 0,
+        level: 1,
+        minionsKilled: opts.omin?.[i] ?? 8 * i,
+        jungleMinionsKilled: 0,
+      },
+    },
+  }));
+
+  const match: MatchDto = {
+    metadata: { matchId: "BR1_CAS", participants: [PLAYER, OPP] },
+    info: {
+      gameDuration: 900,
+      queueId: 420,
+      participants: [
+        participant({ puuid: PLAYER, participantId: 1, teamId: 100, teamPosition: "MIDDLE" }),
+        participant({
+          puuid: OPP,
+          participantId: 6,
+          championName: "Zed",
+          teamId: 200,
+          teamPosition: "MIDDLE",
+          win: false,
+        }),
+      ],
+    },
+  };
+  const timeline: TimelineDto = {
+    metadata: { matchId: "BR1_CAS" },
+    info: {
+      frameInterval: 60000,
+      frames,
+      participants: [
+        { participantId: 1, puuid: PLAYER },
+        { participantId: 6, puuid: OPP },
+      ],
+    },
+  };
+  return { match, timeline };
+}
+
+describe("computeEarlyDeathCascades (via reduceTimeline)", () => {
+  it("flaga a cascata quando o goldDiff despenca nos 2min apos a morte early", () => {
+    const gd = [0, 0, -20, -50, -80, -300, -540, -560, -580, -600, -620, -640, -660, -680, -700, -720];
+    // csDiff@4 = 30-32 = -2 ; csDiff@6 = 36-48 = -12
+    const pmin = gd.map((_, i) => (i === 4 ? 30 : i === 6 ? 36 : 8 * i));
+    const { match, timeline } = cascadeFixture(gd, { pmin });
+    const digest = reduceTimeline(match, timeline, PLAYER);
+    expect(digest.earlyDeathCascades).toEqual([
+      "morte 4min: em 2min o goldDiff caiu de -80 para -540 (swing -460, ~5x a media) e o csDiff de -2 para -12 — cascata de recursos provavel (perda de wave/posicao)",
+    ]);
+  });
+
+  it("nao flaga quando o swing pos-morte e pequeno (morte comum, nao cascata)", () => {
+    const gd = [0, 0, -20, -40, -60, -90, -120, -140, -160, -180, -200, -220, -240, -260, -280, -300];
+    const { match, timeline } = cascadeFixture(gd);
+    const digest = reduceTimeline(match, timeline, PLAYER);
+    expect(digest.earlyDeathCascades).toEqual([]);
+  });
+});

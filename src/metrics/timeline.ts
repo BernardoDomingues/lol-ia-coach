@@ -17,12 +17,26 @@ export interface TimelineDigest {
    * causalmente ligada as mortes. Ex.: "Vayne (te matou 3x): Kraken Slayer @11min".
    */
   threatItemSpikes: string[];
+  /**
+   * Mortes no early (< 10min) cuja perda de recursos cascateou alem da propria morte
+   * (queda acentuada do goldDiff nos 2min seguintes). So dado bruto — a leitura
+   * "perdeu wave/deu barricada" fica com o modelo (inferencia hedge).
+   */
+  earlyDeathCascades: string[];
 }
 
 /** Custo minimo (ouro) para considerar um item como "core"/spike. */
 const ITEM_SPIKE_MIN_COST = 1600;
 /** Janela (ms) ao redor de uma morte para inferir contexto. */
 const DEATH_WINDOW_MS = 20000;
+/** Janela (min) para medir a cascata de recursos apos uma morte early. */
+const CASCADE_WINDOW_MIN = 2;
+/** Mortes antes deste minuto entram na analise de cascata (fase de laning). */
+const CASCADE_MAX_MIN = 10;
+/** Swing minimo de goldDiff (negativo) p/ cascata: alem de uma kill isolada (~300g). */
+const CASCADE_MIN_SWING = -350;
+/** Multiplicador sobre a media de swing da partida p/ flag de cascata. */
+const CASCADE_RATIO = 1.5;
 
 function teamOf(participantId: number): 100 | 200 {
   return participantId <= 5 ? 100 : 200;
@@ -101,7 +115,79 @@ export function reduceTimeline(
       playerPid !== null && opts.items
         ? computeThreatItemSpikes(timeline, playerPid, opts.items, champById)
         : [],
+    earlyDeathCascades:
+      playerPid !== null ? computeEarlyDeathCascades(timeline, playerPid, opponent) : [],
   };
+}
+
+/**
+ * Cascata de recursos apos morte no early: para cada morte antes de CASCADE_MAX_MIN,
+ * mede o quanto o goldDiff vs oponente de rota caiu nos CASCADE_WINDOW_MIN minutos
+ * seguintes. Uma morte "normal" custa ~a kill (~300g); uma cascata (recall timing perdido,
+ * wave nao coletada, barricada/plates cedidos) faz o goldDiff despencar bem alem disso.
+ * So dado bruto: a leitura "perdeu wave" fica com o modelo.
+ */
+function computeEarlyDeathCascades(
+  timeline: TimelineDto,
+  playerPid: number,
+  oppPid: number | null,
+): string[] {
+  if (oppPid === null) return [];
+  const frames = timeline.info.frames;
+  const goldDiffAt = (idx: number): number | null => {
+    const f = frames[idx];
+    const me = f?.participantFrames[String(playerPid)];
+    const opp = f?.participantFrames[String(oppPid)];
+    return me && opp ? me.totalGold - opp.totalGold : null;
+  };
+  const csDiffAt = (idx: number): number | null => {
+    const f = frames[idx];
+    const me = f?.participantFrames[String(playerPid)];
+    const opp = f?.participantFrames[String(oppPid)];
+    return me && opp
+      ? me.minionsKilled + me.jungleMinionsKilled - (opp.minionsKilled + opp.jungleMinionsKilled)
+      : null;
+  };
+
+  // Baseline: media do swing absoluto de goldDiff por janela de 2min ao longo da partida.
+  const samples: number[] = [];
+  for (let i = 0; i < frames.length; i += CASCADE_WINDOW_MIN) {
+    const gd = goldDiffAt(i);
+    if (gd !== null) samples.push(gd);
+  }
+  let swingSum = 0;
+  let swingN = 0;
+  for (let i = 1; i < samples.length; i++) {
+    swingSum += Math.abs(samples[i]! - samples[i - 1]!);
+    swingN++;
+  }
+  const baseline = swingN > 0 ? swingSum / swingN : 0;
+
+  const deaths = allEventsOfType(timeline, "CHAMPION_KILL").filter((k) => k.victimId === playerPid);
+  const out: string[] = [];
+  for (const d of deaths) {
+    const minRaw = d.timestamp / 60000;
+    if (minRaw >= CASCADE_MAX_MIN) continue;
+    const beforeIdx = Math.round(minRaw);
+    const afterIdx = Math.min(beforeIdx + CASCADE_WINDOW_MIN, frames.length - 1);
+    const before = goldDiffAt(beforeIdx);
+    const after = goldDiffAt(afterIdx);
+    if (before === null || after === null) continue;
+    const swing = after - before;
+    // Cascata: caiu alem de uma kill isolada E bem acima do swing tipico da partida.
+    if (swing > CASCADE_MIN_SWING || Math.abs(swing) < CASCADE_RATIO * baseline) continue;
+
+    const csBefore = csDiffAt(beforeIdx);
+    const csAfter = csDiffAt(afterIdx);
+    const min = Math.round(minRaw * 10) / 10;
+    const ratio = baseline > 0 ? `, ~${Math.round(Math.abs(swing) / baseline)}x a media` : "";
+    const csPart =
+      csBefore !== null && csAfter !== null ? ` e o csDiff de ${csBefore} para ${csAfter}` : "";
+    out.push(
+      `morte ${min}min: em 2min o goldDiff caiu de ${before} para ${after} (swing ${swing}${ratio})${csPart} — cascata de recursos provavel (perda de wave/posicao)`,
+    );
+  }
+  return out;
 }
 
 function allEventsOfType(timeline: TimelineDto, type: string): TimelineEvent[] {
