@@ -1,0 +1,7 @@
+node_modules/
+.env
+*.log
+# local data dir override, if placed in-repo
+.data/
+dist/
+.claude
